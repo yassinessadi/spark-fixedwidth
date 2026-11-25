@@ -1,0 +1,85 @@
+
+name: fixedwidth Build and Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+    inputs:
+      spark_version:
+        description: 'Apache Spark version'
+        required: true
+        default: '3.3.3'
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  DEFAULT_SPARK_VERSION: '3.3.3'
+
+jobs:
+  build:
+    name: Build, Test and Release
+    runs-on: ubuntu-latest
+
+    env:
+      SPARK_VERSION: ${{ inputs.spark_version || '3.3.3' }}
+
+    steps:
+      # 1. Checkout source code
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Install Java 11
+      - name: Set up Java 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      # 3. Install SBT
+      - name: Set up SBT
+        uses: sbt/setup-sbt@v1
+
+      # 4. Display environment
+      - name: Show build versions
+        run: |
+          java -version
+          sbt --version
+          echo "Spark version: $SPARK_VERSION"
+          echo "Scala version: 2.12"
+
+      # 5. Compile, test and package
+      - name: Test and package
+        run: |
+          sbt \
+            -Dspark.version="$SPARK_VERSION" \
+            clean \
+            test \
+            package
+
+      # 6. Upload JAR
+      - name: Upload JAR as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixedwidth-spark-${{ env.SPARK_VERSION }}
+          path: target/scala-2.12/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      # 7. Create GitHub Release when pushing a version tag
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: target/scala-2.12/*.jar

@@ -1,0 +1,13 @@
+target/
+project/target/
+project/project/
+.bsp/
+.metals/
+.idea/
+.vscode/
+*.class
+*.log
+.DS_Store
+
+fixedwidth_20cols_4gb.txt
+fixedwidth_test.txt
