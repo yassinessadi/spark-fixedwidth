@@ -929,11 +929,7 @@ These are potential development directions, not claims of existing functionality
 - Added tests for business-data and metadata extraction.
 - Improved support for testing existing files without regenerating them.
 
----
 
-# License
-
-Add your project's chosen license here before publishing the repository.
 
 ---
 
