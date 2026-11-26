@@ -2,7 +2,7 @@ package com.example.spark.fixedwidth
 
 import org.apache.spark.sql.SQLContext
 import org.apache.spark.sql.sources._
-import org.apache.spark.sql.types.StructType
+import org.apache.spark.sql.types._
 
 final class FixedWidthProvider
     extends RelationProvider
@@ -15,8 +15,8 @@ final class FixedWidthProvider
       sqlContext: SQLContext,
       parameters: Map[String, String]
   ): BaseRelation = {
-    val schema = FixedWidthSchema.fromOptions(parameters)
-    createRelation(sqlContext, parameters, schema)
+    val dataSchema = FixedWidthSchema.fromOptions(parameters)
+    createRelation(sqlContext, parameters, dataSchema)
   }
 
   override def createRelation(
@@ -24,7 +24,18 @@ final class FixedWidthProvider
       parameters: Map[String, String],
       schema: StructType
   ): BaseRelation = {
+
     val options = FixedWidthOptions(parameters, schema)
-    new FixedWidthRelation(sqlContext, options, schema)
+
+    val outputSchema =
+      if (options.output == "METADATA") options.metadataSchema
+      else schema
+
+    new FixedWidthRelation(
+      sqlContext,
+      options,
+      schema,
+      outputSchema
+    )
   }
 }

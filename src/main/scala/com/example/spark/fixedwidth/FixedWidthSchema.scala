@@ -9,7 +9,9 @@ object FixedWidthSchema {
    * Splits comma-separated types while preserving commas inside
    * parameterized types, for example decimal(18,2).
    */
-  private def splitTopLevel(value: String): Seq[String] = {
+  private[fixedwidth] def splitTopLevel(
+    value: String
+    ): Seq[String] = {
     val parts = scala.collection.mutable.ArrayBuffer.empty[String]
     val current = new StringBuilder
     var depth = 0

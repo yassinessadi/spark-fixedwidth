@@ -1,5 +1,5 @@
 ThisBuild / organization := "com.example.spark"
-ThisBuild / version := "0.1.0"
+ThisBuild / version := "0.2.0"
 ThisBuild / scalaVersion := "2.12.15"
 
 val sparkVersion = sys.props.getOrElse("spark.version", "3.3.2")

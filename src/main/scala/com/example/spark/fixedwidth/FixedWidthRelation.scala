@@ -3,76 +3,118 @@ package com.example.spark.fixedwidth
 
 import java.util.Arrays
 
-import org.apache.hadoop.io.{LongWritable, Text}
-import org.apache.hadoop.mapred.TextInputFormat
+import org.apache.hadoop.io.Text
 import org.apache.spark.rdd.RDD
-import org.apache.spark.sql.{Row, SQLContext}
-import org.apache.spark.sql.sources.{BaseRelation, TableScan}
+import org.apache.spark.sql.Row
+import org.apache.spark.sql.SQLContext
+import org.apache.spark.sql.sources.BaseRelation
+import org.apache.spark.sql.sources.TableScan
 import org.apache.spark.sql.types.StructType
 
-final class FixedWidthRelation(
+class FixedWidthRelation(
     override val sqlContext: SQLContext,
     options: FixedWidthOptions,
+    dataSchema: StructType,
     override val schema: StructType
-) extends BaseRelation with TableScan {
+) extends BaseRelation
+    with TableScan {
 
   override def buildScan(): RDD[Row] = {
 
-    // ------------------------------------------------------------
-    // Driver side: extract all required values from the relation.
-    // Do not access relation members inside the Spark closure.
-    // ------------------------------------------------------------
+    val sc = sqlContext.sparkContext
 
-    val sparkContext = sqlContext.sparkContext
-    val inputPath = options.path
-
-    // Local references captured by the closure.
-    val parserOptions = options
-    val parserSchema = schema
+    println(
+      s"""
+         |[FixedWidth] output=${options.output}
+         |[FixedWidth] headerMode=${options.headerMode}
+         |[FixedWidth] inputPath=${options.path}
+         |""".stripMargin
+    )
 
     // ------------------------------------------------------------
-    // Read input using Hadoop TextInputFormat.
+    // METADATA output: one row per physical file
     // ------------------------------------------------------------
+    if (options.output == "METADATA") {
 
-    val input: RDD[(LongWritable, Text)] =
-      sparkContext.hadoopFile[
-        LongWritable,
-        Text,
-        TextInputFormat
-      ](inputPath)
-
-    // ------------------------------------------------------------
-    // Executor side: one parser per partition.
-    // ------------------------------------------------------------
-
-    input.mapPartitions { records =>
-
-      val parser = new FixedWidthParser(
-        parserOptions,
-        parserSchema
+      val metadataByFile = HeaderReader.read(
+        options.path,
+        options,
+        sc.hadoopConfiguration
       )
 
-      records.flatMap { case (_, text) =>
+      println(
+        s"[FixedWidth] Metadata files discovered: ${metadataByFile.size}"
+      )
 
-        // Text.getBytes may return a larger backing array.
-        // Copy only the valid bytes.
-        val bytes = Arrays.copyOf(
-          text.getBytes,
-          text.getLength
+      val metadataRows = metadataByFile.values.toSeq
+
+      sc.parallelize(
+        metadataRows,
+        math.max(1, metadataRows.size)
+      )
+
+    } else {
+
+      // ----------------------------------------------------------
+      // DATA output: parse business records only
+      // ----------------------------------------------------------
+
+      // Capture local serializable values.
+      // Do not reference `this` inside mapPartitions.
+      val inputPath = options.path
+      val fixedOptions = options
+      val fixedSchema = dataSchema
+
+      val input: RDD[(FilePathOffset, Text)] =
+        sc.hadoopFile[
+          FilePathOffset,
+          Text,
+          FilePathTextInputFormat
+        ](inputPath)
+
+      input.mapPartitions { records =>
+
+        // One parser per partition.
+        val parser = new FixedWidthParser(
+          fixedOptions,
+          fixedSchema
         )
 
-        if (bytes.isEmpty) {
-          Iterator.empty
-        } else {
-          try {
-            Iterator.single(parser.parse(bytes))
+        records.flatMap {
+          case (key, text) =>
 
-          } catch {
-            case e: Exception
-                if parserOptions.mode == "DROPMALFORMED" =>
+            // The first physical line has offset 0.
+            val isHeaderLine =
+              (fixedOptions.headerMode == "SKIP" ||
+               fixedOptions.headerMode == "METADATA") &&
+              key.getOffset == 0L
+
+            // Ignore header and empty records.
+            if (isHeaderLine || text.getLength == 0) {
 
               Iterator.empty
-          }
+
+            } else {
+
+              val bytes = Arrays.copyOf(
+                text.getBytes,
+                text.getLength
+              )
+
+              try {
+
+                Iterator.single(
+                  parser.parse(bytes)
+                )
+
+              } catch {
+
+                case _: Exception
+                    if fixedOptions.mode == "DROPMALFORMED" =>
+
+                  Iterator.empty
+              }
+            }
         }
       }
     }
